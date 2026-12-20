@@ -37,6 +37,8 @@ PYTHONPATH=src .venv/bin/python -m flowguard.evals --system ollama --model qwen2
 
 Install with `pip install -e '.[dev,postgres]'`. Run `python examples/queue_race.py` for SQLite. Set FLOWGUARD_DSN to a disposable empty PostgreSQL database to exercise both stores. Each invocation inserts records, so use a fresh database each time. Supply a PostgresStore instance to create_app and give each worker a separate connection. Close the store when finished.
 
-PostgreSQL claims use row locks with SKIP LOCKED. Attempt numbers fence stale writers after a reclaim. A disconnect after claiming is simulated by closing the connection. This does not guarantee exactly-once external effects. The benchmark times claim plus completion on 120 events after a six-client idempotency race and one lease recovery.
+PostgreSQL claims use row locks with SKIP LOCKED. Attempt numbers fence stale writers after a reclaim. A disconnect after claiming is simulated by closing the connection. This does not guarantee exactly-once external effects. The benchmark times claim plus completion on 120 events after a locked-head probe, a six-client idempotency race and one lease recovery.
 
 Run `python examples/fhir_replay.py` to reconcile three synthetic FHIR R4 resources against a fixed reference graph. It models immutable local references, duplicates, missing targets and replay. It does not implement clinical validation, version updates or a FHIR server.
+
+The probe holds the oldest ready row for at least 100 ms. PostgreSQL must return the second event while the lock is held. SQLite serializes writers and returns the oldest after release. Output includes the query plan and elapsed claim time, including scheduling and database work. Compare only within the reported local environment. This is a contention demonstration, not a capacity estimate.

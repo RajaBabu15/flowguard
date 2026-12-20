@@ -160,6 +160,13 @@ class EventStore:
             self._audit(event_id, time.time() if now is None else now, "accepted")
             return Accepted(event_id=event_id, replayed=False)
 
+    def _ready_query(self):
+        return (
+            "SELECT event_id, payload, attempts FROM events "
+            "WHERE (status = 'pending' AND not_before <= ?) OR (status = 'processing' AND leased_until < ?) "
+            "ORDER BY rowid LIMIT 1" + self._claim_lock
+        )
+
     def claim(self, now: float, lease_seconds: float, max_attempts: int) -> Claim | None:
         """Hand the oldest ready event to one caller, or None. A claim whose lease ran out is claimable again."""
         with self._transaction():
@@ -174,9 +181,7 @@ class EventStore:
                 )
                 self._audit(event_id, now, "dead", "lease expired on the final attempt")
             row = self._execute(
-                "SELECT event_id, payload, attempts FROM events "
-                "WHERE (status = 'pending' AND not_before <= ?) OR (status = 'processing' AND leased_until < ?) "
-                "ORDER BY rowid LIMIT 1" + self._claim_lock,
+                self._ready_query(),
                 (now, now),
             ).fetchone()
             if row is None:
