@@ -12,7 +12,7 @@ What exists:
 
 Design is in [docs/design.md](docs/design.md). Cases, results and the error analysis are in [docs/evals.md](docs/evals.md).
 
-- A Spring Boot Kafka consumer in [jvm/](jvm/README.md) that applies each record once with a transactional inbox table, measured with a `kill -9` restart on a real HTTP log.
+- The JVM side of the same retry problem lives in [inbox-consumer](https://github.com/RajaBabu15/inbox-consumer): a Spring Boot Kafka consumer that applies each record once with a transactional inbox table.
 
 ## Run it
 
