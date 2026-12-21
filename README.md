@@ -50,3 +50,15 @@ Run `python examples/queue_plan.py` with FLOWGUARD_DSN and schema creation privi
 Apply migrations/001_active.up.sql once, in autocommit mode, after the PostgreSQL schema exists. Check pg_index.indisvalid and EXPLAIN before relying on the new index. Use migrations/001_active.down.sql to roll back or remove an invalid build before retrying. Both commands run concurrently outside a transaction. The index favors queues with a small active fraction.
 
 The synthetic reference example commits event, audit entry and outgoing links together. Unresolved references are anti-joined against accepted resources after each reopen. It rejects conflicting versions, wrong target types and non-local references within this subset.
+
+## Retry abuse
+
+`flowguard.abuse.RetryAbuseDetector` watches each client's recent attempts and reports four signals: `no_backoff` (retries after a failure that do not slow down), `key_churn` (the same body under new idempotency keys), `key_mismatch` (one key reused for different bodies) and `burst` (a sliding-window flood). `create_app` runs it in shadow mode: signals are recorded at `GET /abuse/signals` and nothing is rejected. Pass `enforce=True` to answer 429.
+
+Replayed on a real access log of 1,891,707 requests (the July 1995 NASA web server trace, 10,975 of them failures; 4 s on a laptop): with fast retries defined as a gap of at most 3 s, 49 `no_backoff` signals from 32 clients, and one client sending 51 requests in 10 s. Loosening the gap to 10 s gives 103 signals from 81 clients, which mostly catches people refreshing a broken link, so the default is 3 s. The log has no idempotency keys, so `key_churn` and `key_mismatch` are exercised through the API only:
+
+```bash
+python examples/replay_http_log.py access_log --burst-limit 50 --max-gap 3
+```
+
+The thresholds were chosen by reading that one log. They are a starting point, not tuned on labelled abuse.
