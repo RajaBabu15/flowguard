@@ -1,0 +1,26 @@
+name: Queue
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ephemeral
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      FLOWGUARD_DSN: postgresql://postgres:ephemeral@127.0.0.1/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.12'}
+      - run: pip install -e '.[dev,postgres]'
+      - run: python -m pytest -q
+      - run: python examples/queue_race.py
+      - run: python examples/queue_plan.py
+      - run: python examples/fhir_replay.py

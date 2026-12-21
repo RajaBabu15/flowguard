@@ -140,6 +140,9 @@ class EventStore:
     def _audit(self, event_id: str, at: float, kind: str, detail: str = "") -> None:
         self._execute("INSERT INTO audit (event_id, at, kind, detail) VALUES (?, ?, ?, ?)", (event_id, at, kind, detail))
 
+    def _project(self, key: str, payload: dict) -> None:
+        """Optional additional rows in the same transaction as event acceptance."""
+
     def accept(self, key: str, payload: dict, now: float | None = None) -> Accepted:
         """Store the event once. A retry with the same key and body returns the first event_id."""
         digest = _hash(payload)
@@ -157,6 +160,7 @@ class EventStore:
                 if row[1] != digest:
                     raise KeyReusedWithDifferentPayload(key)
                 return Accepted(event_id=row[0], replayed=True)
+            self._project(key, payload)
             self._audit(event_id, time.time() if now is None else now, "accepted")
             return Accepted(event_id=event_id, replayed=False)
 

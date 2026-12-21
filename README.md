@@ -42,3 +42,11 @@ PostgreSQL claims use row locks with SKIP LOCKED. Attempt numbers fence stale wr
 Run `python examples/fhir_replay.py` to reconcile three synthetic FHIR R4 resources against a fixed reference graph. It models immutable local references, duplicates, missing targets and replay. It does not implement clinical validation, version updates or a FHIR server.
 
 The probe holds the oldest ready row for at least 100 ms. PostgreSQL must return the second event while the lock is held. SQLite serializes writers and returns the oldest after release. Output includes the query plan and elapsed claim time, including scheduling and database work. Compare only within the reported local environment. This is a contention demonstration, not a capacity estimate.
+
+## Active queue index
+
+Run `python examples/queue_plan.py` with FLOWGUARD_DSN and schema creation privileges in a disposable database. It creates and drops a unique schema. The [sample plan](docs/queue-plan.json) contains 11 EXPLAIN ANALYZE measurements per phase, with 30,000 completed events and three pending events, including one scheduled for later. The partial index reduced reported shared buffer hits from 445 to 3 for this query. Removing it restored 445. These warm-cache plans do not measure end-to-end latency or write overhead.
+
+Apply migrations/001_active.up.sql once, in autocommit mode, after the PostgreSQL schema exists. Check pg_index.indisvalid and EXPLAIN before relying on the new index. Use migrations/001_active.down.sql to roll back or remove an invalid build before retrying. Both commands run concurrently outside a transaction. The index favors queues with a small active fraction.
+
+The synthetic reference example commits event, audit entry and outgoing links together. Unresolved references are anti-joined against accepted resources after each reopen. It rejects conflicting versions, wrong target types and non-local references within this subset.

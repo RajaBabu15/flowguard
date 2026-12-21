@@ -1,5 +1,9 @@
 """Synthetic FHIR R4 subset. No patient data, network, clinical use or general FHIR validation."""
-from flowguard.store import EventStore, KeyReusedWithDifferentPayload
+from tempfile import TemporaryDirectory
+from pathlib import Path
+
+from flowguard.store import KeyReusedWithDifferentPayload
+from flowguard.reconcile import ReferenceStore
 
 patient = {"resourceType": "Patient", "id": "synthetic"}
 subject = {"reference": "Patient/synthetic"}
@@ -15,20 +19,23 @@ expected = {("Observation/sample", "Patient/synthetic"),
 
 
 def replay(resources):
-    queue = EventStore()
-    keys, edges, missing = set(), set(), []
-    for resource in resources:
-        key = resource["resourceType"] + "/" + resource["id"]
-        ack = queue.accept(key, resource)
-        if not ack.replayed:
-            keys.add(key)
-            for name in ("subject", "encounter"):
-                if name in resource:
-                    edges.add((key, resource[name]["reference"]))
-        missing.append(sorted({target for _, target in edges} - keys))
-    assert queue.count() == len(keys)
-    queue.close()
-    return edges, missing
+    missing = []
+    with TemporaryDirectory() as tmp:
+        path = str(Path(tmp) / "synthetic.sqlite")
+        for resource in resources:
+            # Reopen after every delivery to rule out in-memory-only state.
+            queue = ReferenceStore(path)
+            try:
+                queue.ingest(resource)
+                missing.append(sorted({target for _, target in queue.links(unresolved=True)}))
+            finally:
+                queue.close()
+        queue = ReferenceStore(path)
+        try:
+            assert queue.count() == 3
+            return queue.links(), missing
+        finally:
+            queue.close()
 
 
 if __name__ == "__main__":
@@ -44,5 +51,11 @@ if __name__ == "__main__":
         print("Conflicting version rejected. Immutable fixture, no update semantics.")
     else:
         raise AssertionError("conflicting duplicate accepted")
+    for invalid in ("Patient/wrong/extra", "https://invalid.example/Patient/1", "Encounter/visit"):
+        try:
+            replay([dict(observation, subject={"reference": invalid})])
+        except ValueError:
+            continue
+        raise AssertionError("invalid target accepted")
     print("Missing references by arrival:", missing)
     print("Reconciled:", sorted(edges))
