@@ -12,6 +12,8 @@ What exists:
 
 Design is in [docs/design.md](docs/design.md). Cases, results and the error analysis are in [docs/evals.md](docs/evals.md).
 
+- A Spring Boot Kafka consumer in [jvm/](jvm/README.md) that applies each record once with a transactional inbox table, measured with a `kill -9` restart on a real HTTP log.
+
 ## Run it
 
 ```bash
