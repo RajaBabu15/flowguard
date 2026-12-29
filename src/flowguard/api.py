@@ -1,7 +1,7 @@
 import time
 from typing import Callable
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel
 
 from flowguard.abuse import Attempt, RetryAbuseDetector
@@ -19,7 +19,7 @@ def create_app(store: EventStore | None = None, detector: RetryAbuseDetector | N
                enforce: bool = False, wake: Callable[[str], object] | None = None) -> FastAPI:
     """Abuse signals are recorded at GET /abuse/signals. With enforce=False (shadow mode) nothing is rejected.
 
-    wake is called after a new event is committed, for example create_tasks(...).wake.
+    wake is called after a new event is committed and the response is sent, for example create_tasks(...).wake.
     """
     store = store or EventStore()
     detector = detector or RetryAbuseDetector()
@@ -27,7 +27,8 @@ def create_app(store: EventStore | None = None, detector: RetryAbuseDetector | N
     app.state.signals = []
 
     @app.post("/events", status_code=202)
-    def post_event(request: Request, payload: dict, idempotency_key: str = Header(min_length=1, max_length=200)):
+    def post_event(request: Request, payload: dict, background: BackgroundTasks,
+                   idempotency_key: str = Header(min_length=1, max_length=200)):
         client = request.client.host if request.client else "unknown"
         digest = payload_hash(payload)
         try:
@@ -40,7 +41,7 @@ def create_app(store: EventStore | None = None, detector: RetryAbuseDetector | N
         if enforce and signals:
             raise HTTPException(status_code=429, detail="retry abuse: " + signals[0].name)
         if wake and not accepted.replayed:
-            wake(accepted.event_id)
+            background.add_task(wake, accepted.event_id)  # after the response, so a slow broker cannot delay it
         return {"event_id": accepted.event_id, "replayed": accepted.replayed}
 
     @app.get("/abuse/signals")

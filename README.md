@@ -47,10 +47,10 @@ The probe holds the oldest ready row for at least 100 ms. PostgreSQL must return
 
 ## Celery workers on RabbitMQ, history in MongoDB
 
-Install with `pip install -e '.[dev,postgres,celery]'`. `flowguard.tasks.create_tasks` returns a Celery app. Pass its `wake` to `create_app`, and the API sends a message after each new event is committed.
+Install with `pip install -e '.[dev,postgres,celery]'`. `flowguard.tasks.create_tasks` returns a Celery app. Pass its `wake` to `create_app`, and the API sends a message after each new event is committed and the response is sent.
 
 - **PostgreSQL decides, RabbitMQ wakes.** A message carries no work, only "look now". A repeated message finds nothing to claim.
-- **Messages may be lost.** A `sweep` task, run by Celery beat, sends new messages for events that are due or whose lease ran out, and never more than are missing from the queue. If the broker is down, the request still succeeds and the event waits for the sweep.
+- **Messages may be lost.** A `sweep` task, run by Celery beat, sends new messages for events that are due or whose lease ran out, and never more than are missing from the queue. If the broker is down, the request still succeeds without waiting, and the event stays for the sweep.
 - **Workers may die.** Late acknowledgement returns the message, the lease returns the event, and the attempt number stops the old worker from writing.
 - **MongoDB holds a copy for reading.** One document per event with its steps embedded, because they are few and read together. A copy with fewer steps never replaces one with more.
 
