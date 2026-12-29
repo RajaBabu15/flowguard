@@ -24,3 +24,31 @@ jobs:
       - run: python examples/queue_race.py
       - run: python examples/queue_plan.py
       - run: python examples/fhir_replay.py
+  celery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ephemeral
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+      broker:
+        image: rabbitmq:4-alpine
+        ports: ["5672:5672"]
+        options: --health-cmd "rabbitmq-diagnostics -q check_port_connectivity" --health-interval 5s --health-timeout 5s --health-retries 12
+      mongo:
+        image: mongo:8
+        ports: ["27017:27017"]
+        options: --health-cmd "mongosh --quiet --eval 1" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      FLOWGUARD_DSN: postgresql://postgres:ephemeral@127.0.0.1/postgres
+      FLOWGUARD_BROKER: amqp://guest:guest@127.0.0.1:5672//
+      FLOWGUARD_MONGO: mongodb://127.0.0.1:27017
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.12'}
+      - run: pip install -e '.[dev,postgres,celery]'
+      - run: python examples/celery_drill.py

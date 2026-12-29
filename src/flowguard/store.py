@@ -304,6 +304,23 @@ class EventStore:
             )
             return self._get_locked(event_id)
 
+    def ready(self, now: float) -> int:
+        """Events a worker could claim now: due, or left by a worker whose lease ran out."""
+        with self._transaction(write=False):
+            return self._execute(
+                "SELECT COUNT(*) FROM events "
+                "WHERE (status = 'pending' AND not_before <= ?) OR (status = 'processing' AND leased_until < ?)",
+                (now, now),
+            ).fetchone()[0]
+
+    def audit_counts(self, since: float) -> dict[str, int]:
+        """Number of audit rows for each event that changed after since."""
+        with self._transaction(write=False):
+            return dict(self._execute(
+                "SELECT event_id, COUNT(*) FROM audit WHERE event_id IN (SELECT event_id FROM audit WHERE at > ?) GROUP BY event_id",
+                (since,),
+            ).fetchall())
+
     def count(self) -> int:
         with self._transaction(write=False):
             return self._execute("SELECT COUNT(*) FROM events").fetchone()[0]

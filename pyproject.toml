@@ -9,6 +9,7 @@ dependencies = [
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2,<4"]
+celery = ["celery>=5.7,<6", "pymongo>=4.20,<5"]
 dev = [
     "httpx==0.28.1",
     "pytest==9.2.0",

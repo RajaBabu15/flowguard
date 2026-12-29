@@ -29,7 +29,7 @@ PYTHONPATH=src .venv/bin/python -m flowguard.evals --system ollama --model qwen2
 ## Where it stops
 
 - No retrieval or tool use. Reviews exist over HTTP, but there is no screen for reviewers and no assignment of a case to a named agent.
-- No command starts a worker loop; the worker is a class used from code and tests.
+- No default worker command: pass your own store and system to `create_tasks` (see `examples/celery_drill.py`).
 - Only a local Ollama provider has been run.
 - The cases are small (109 across four files) and labelled by one person.
 - SQLite behind one lock suits one process.
@@ -44,6 +44,27 @@ PostgreSQL claims use row locks with SKIP LOCKED. Attempt numbers fence stale wr
 Run `python examples/fhir_replay.py` to reconcile three synthetic FHIR R4 resources against a fixed reference graph. It models immutable local references, duplicates, missing targets and replay. It does not implement clinical validation, version updates or a FHIR server.
 
 The probe holds the oldest ready row for at least 100 ms. PostgreSQL must return the second event while the lock is held. SQLite serializes writers and returns the oldest after release. Output includes the query plan and elapsed claim time, including scheduling and database work. Compare only within the reported local environment. This is a contention demonstration, not a capacity estimate.
+
+## Celery workers on RabbitMQ, history in MongoDB
+
+Install with `pip install -e '.[dev,postgres,celery]'`. `flowguard.tasks.create_tasks` returns a Celery app. Pass its `wake` to `create_app`, and the API sends a message after each new event is committed.
+
+- **PostgreSQL decides, RabbitMQ wakes.** A message carries no work, only "look now". A repeated message finds nothing to claim.
+- **Messages may be lost.** A `sweep` task, run by Celery beat, sends new messages for events that are due or whose lease ran out, and never more than are missing from the queue. If the broker is down, the request still succeeds and the event waits for the sweep.
+- **Workers may die.** Late acknowledgement returns the message, the lease returns the event, and the attempt number stops the old worker from writing.
+- **MongoDB holds a copy for reading.** One document per event with its steps embedded, because they are few and read together. A copy with fewer steps never replaces one with more.
+
+`examples/celery_drill.py` needs a disposable PostgreSQL database, RabbitMQ and MongoDB. It sends 600 requests for 300 events, drops the first 20 messages and kills one of three workers with SIGKILL.
+
+| Check | Result, four runs on one laptop |
+|---|---|
+| Events finished exactly once | 300 of 300 |
+| Killed worker's event taken over | 1 |
+| MongoDB history equal to PostgreSQL | 300 of 300 |
+| Same drill without the sweep, one run | 13 events never finish |
+| Documents read for the 20 newest dead events of 30,000 synthetic ones | 30,000 without the index, 20 with it |
+
+"Once" means one recorded result. A system that calls an outside service can still call it twice when a worker dies after the call. Limits: one machine, a 30 ms stand-in for the model, classic queue on one broker node.
 
 ## Active queue index
 

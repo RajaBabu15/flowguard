@@ -1,4 +1,5 @@
 import time
+from typing import Callable
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel
@@ -15,8 +16,11 @@ class ReviewBody(BaseModel):
 
 
 def create_app(store: EventStore | None = None, detector: RetryAbuseDetector | None = None,
-               enforce: bool = False) -> FastAPI:
-    """Abuse signals are recorded at GET /abuse/signals. With enforce=False (shadow mode) nothing is rejected."""
+               enforce: bool = False, wake: Callable[[str], object] | None = None) -> FastAPI:
+    """Abuse signals are recorded at GET /abuse/signals. With enforce=False (shadow mode) nothing is rejected.
+
+    wake is called after a new event is committed, for example create_tasks(...).wake.
+    """
     store = store or EventStore()
     detector = detector or RetryAbuseDetector()
     app = FastAPI(title="flowguard")
@@ -35,6 +39,8 @@ def create_app(store: EventStore | None = None, detector: RetryAbuseDetector | N
         app.state.signals += signals
         if enforce and signals:
             raise HTTPException(status_code=429, detail="retry abuse: " + signals[0].name)
+        if wake and not accepted.replayed:
+            wake(accepted.event_id)
         return {"event_id": accepted.event_id, "replayed": accepted.replayed}
 
     @app.get("/abuse/signals")

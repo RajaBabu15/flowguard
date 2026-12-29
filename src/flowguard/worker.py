@@ -33,11 +33,14 @@ class Worker:
         self.max_attempts = max_attempts
         self.backoff_seconds = backoff_seconds
         self.clock = clock
+        self.event_id: str | None = None  # the event of the last run_once
+        self.retry_in = 0.0
 
     def run_once(self) -> str | None:
         """Process one ready event. Returns done, needs_human, retry or dead, or None if nothing was ready."""
         now = self.clock()
         claim = self.store.claim(now, self.lease_seconds, self.max_attempts)
+        self.event_id = claim.event_id if claim else None
         if claim is None:
             return None
 
@@ -49,8 +52,8 @@ class Worker:
         try:
             decision = self.system.decide(text)
         except TransientError as exc:
-            retry_in = self.backoff_seconds * 2 ** (claim.attempt - 1)
-            status = self.store.fail(claim.event_id, claim.attempt, str(exc) or "transient error", self.clock(), retry_in, self.max_attempts)
+            self.retry_in = self.backoff_seconds * 2 ** (claim.attempt - 1)
+            status = self.store.fail(claim.event_id, claim.attempt, str(exc) or "transient error", self.clock(), self.retry_in, self.max_attempts)
             return "retry" if status == "pending" else "dead"
 
         status = "needs_human" if decision.needs_human else "done"
