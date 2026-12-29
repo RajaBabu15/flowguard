@@ -24,7 +24,7 @@ PYTHONPATH=src .venv/bin/python -m flowguard.evals
 PYTHONPATH=src .venv/bin/python -m flowguard.evals --system ollama --model qwen2.5:7b
 ```
 
-`uvicorn` is not a declared dependency; install it to serve the API with `uvicorn --factory flowguard.api:create_app`.
+`uvicorn` is not a declared dependency; install it to serve the API with `uvicorn --factory flowguard.api:create_app`. The tests pass on Python 3.12 and 3.15.
 
 ## Where it stops
 
@@ -33,7 +33,6 @@ PYTHONPATH=src .venv/bin/python -m flowguard.evals --system ollama --model qwen2
 - Only a local Ollama provider has been run.
 - The cases are small (109 across four files) and labelled by one person.
 - SQLite behind one lock suits one process.
-- Tests ran on Python 3.15 only; the declared minimum, 3.12, is untested.
 
 ## Concurrent queue and synthetic ingestion
 
@@ -69,7 +68,7 @@ Install with `pip install -e '.[dev,postgres,celery]'`. `flowguard.tasks.create_
 
 | How the message is sent | Broker dead | Broker hangs |
 |---|---|---|
-| Inside the request (03d2ba2) | 6 s for every request | not measured |
+| Inside the request (03d2ba2) | every request waits 6 s | every request waits 4 s |
 | After the response, on the server's threads (79a2247) | request 41 of 45 waits 6 s | one of 45 waits 4 s |
 | From one thread of its own (now) | all 500 under 10 ms | all 500 under 10 ms |
 
