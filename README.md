@@ -71,7 +71,7 @@ Install with `pip install -e '.[dev,postgres,celery]'`. `flowguard.tasks.create_
 |---|---|---|
 | Inside the request (03d2ba2) | 6 s for every request | not measured |
 | After the response, on the server's threads (79a2247) | request 41 of 45 waits 6 s | one of 45 waits 4 s |
-| From one thread of its own (now) | worst of 500: 8.9 ms | worst of 500: 1.8 ms |
+| From one thread of its own (now) | all 500 under 10 ms | all 500 under 10 ms |
 
 The middle row looked fixed with 30 requests. The server has 40 threads for this work, and each waiting message holds one.
 
