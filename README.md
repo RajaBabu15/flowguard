@@ -56,10 +56,10 @@ Install with `pip install -e '.[dev,postgres,celery]'`. `flowguard.tasks.create_
 
 `examples/celery_drill.py` needs a disposable PostgreSQL database, RabbitMQ and MongoDB. It sends 600 requests for 300 events, drops the first 20 messages and kills one of three workers with SIGKILL.
 
-| Check | Result, four runs on one laptop |
+| Check | Result, six runs on one laptop |
 |---|---|
 | Events finished exactly once | 300 of 300 |
-| Killed worker's event taken over | 1 |
+| Killed worker's event taken over | 1 in five runs; in one the kill landed between events |
 | MongoDB history equal to PostgreSQL | 300 of 300 |
 | Same drill without the sweep, one run | 13 events never finish |
 | Documents read for the 20 newest dead events of 30,000 synthetic ones | 30,000 without the index, 20 with it |
