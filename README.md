@@ -50,7 +50,8 @@ The probe holds the oldest ready row for at least 100 ms. PostgreSQL must return
 Install with `pip install -e '.[dev,postgres,celery]'`. `flowguard.tasks.create_tasks` returns a Celery app. Pass its `wake` to `create_app`, and the API sends a message after each new event is committed and the response is sent.
 
 - **PostgreSQL decides, RabbitMQ wakes.** A message carries no work, only "look now". A repeated message finds nothing to claim.
-- **Messages may be lost.** A `sweep` task, run by Celery beat, sends new messages for events that are due or whose lease ran out, and never more than are missing from the queue. If the broker is down, the request still succeeds without waiting, and the event stays for the sweep.
+- **Messages may be lost.** A `sweep` task, run by Celery beat, sends new messages for events that are due or whose lease ran out, and never more than are missing from the queue. If the broker is down, the event stays for the sweep.
+- **Requests never touch the broker.** One background thread sends the messages from a queue in memory. It drops them when the broker is dead or hangs, because they are only hints.
 - **Workers may die.** Late acknowledgement returns the message, the lease returns the event, and the attempt number stops the old worker from writing.
 - **MongoDB holds a copy for reading.** One document per event with its steps embedded, because they are few and read together. A copy with fewer steps never replaces one with more.
 
@@ -63,6 +64,16 @@ Install with `pip install -e '.[dev,postgres,celery]'`. `flowguard.tasks.create_
 | MongoDB history equal to PostgreSQL | 300 of 300 |
 | Same drill without the sweep, one run | 13 events never finish |
 | Documents read for the 20 newest dead events of 30,000 synthetic ones | 30,000 without the index, 20 with it |
+
+`examples/broker_outage.py` needs the `celery` extra, `uvicorn` and `httpx`, and no server. It posts 500 events, one after another, while the broker is dead and then while it accepts connections and never answers.
+
+| How the message is sent | Broker dead | Broker hangs |
+|---|---|---|
+| Inside the request (03d2ba2) | 6 s for every request | not measured |
+| After the response, on the server's threads (79a2247) | request 41 of 45 waits 6 s | one of 45 waits 4 s |
+| From one thread of its own (now) | worst of 500: 8.9 ms | worst of 500: 1.8 ms |
+
+The middle row looked fixed with 30 requests. The server has 40 threads for this work, and each waiting message holds one.
 
 "Once" means one recorded result. A system that calls an outside service can still call it twice when a worker dies after the call. Limits: one machine, a 30 ms stand-in for the model, classic queue on one broker node.
 

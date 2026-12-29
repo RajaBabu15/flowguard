@@ -4,6 +4,8 @@ A repeated message finds nothing to claim. A lost message, or a worker killed in
 sweep, because the event is still pending or its lease runs out. History copies are safe to repeat.
 """
 import logging
+import queue
+import threading
 import time
 from typing import Callable
 
@@ -63,15 +65,38 @@ def create_tasks(broker: str, store: Callable[[], EventStore], system: Callable,
             for event_id in once("history", history).behind(db, since=time.time() - 60 * sweep_seconds):
                 copy(event_id)
 
-    app.wake = lambda event_id=None: _publish(work)
+    app.wake = Waker(work)
     return app
 
 
-def _publish(task) -> bool:
-    """The event is already stored, so a broker outage must not fail the request. sweep picks the event up later."""
-    try:
-        task.apply_async(retry=False)
+class Waker:
+    """Sends "look now" messages from one thread of its own, so a request never waits for the broker.
+
+    The event is already stored and a message is only a hint. When the broker is dead or hangs, the waiting
+    hints are dropped and sweep finds the events later.
+    """
+
+    def __init__(self, task, limit: int = 10_000):
+        self.task, self.hints, self.starting, self.thread = task, queue.Queue(limit), threading.Lock(), None
+
+    def __call__(self, event_id: str | None = None) -> bool:
+        """True when the hint is waiting to be sent, which does not promise that it arrives."""
+        try:
+            self.hints.put_nowait(event_id)
+        except queue.Full:
+            return False
+        with self.starting:  # started on first use: a thread made earlier would not survive a fork
+            if self.thread is None or not self.thread.is_alive():
+                self.thread = threading.Thread(target=self._send, name="flowguard-waker", daemon=True)
+                self.thread.start()
         return True
-    except OperationalError:
-        log.warning("broker unavailable, leaving the event for sweep")
-        return False
+
+    def _send(self):
+        while True:
+            self.hints.get()
+            try:
+                self.task.apply_async(retry=False)
+            except OperationalError:
+                log.warning("broker unavailable, leaving events for sweep")
+                with self.hints.mutex:
+                    self.hints.queue.clear()
